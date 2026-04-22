@@ -1,0 +1,42 @@
+# ── BGE-M3 Embedding Server ─────────────────────────────────────────────────
+# Self-hosted BAAI/bge-m3 model serving dense + sparse embeddings via FastAPI.
+# CPU-only — no CUDA required.
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    MODEL_CACHE_DIR=/model-cache
+
+# Install system dependencies required by torch and FlagEmbedding
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends gcc g++ && \
+    rm -rf /var/lib/apt/lists/*
+
+# Install Python dependencies — CPU-only torch first, then FlagEmbedding + server
+RUN pip install --upgrade pip && \
+    pip install torch --index-url https://download.pytorch.org/whl/cpu && \
+    pip install FlagEmbedding fastapi uvicorn[standard]
+
+# Copy the embedding server application
+COPY docker/embedding_server.py .
+
+# Create model cache directory
+RUN mkdir -p /model-cache
+
+# Non-root user
+RUN groupadd -r embedder && useradd -r -g embedder embedder && \
+    chown -R embedder:embedder /app /model-cache
+USER embedder
+
+EXPOSE 8080
+
+CMD ["uvicorn", "embedding_server:app", \
+     "--host", "0.0.0.0", \
+     "--port", "8080", \
+     "--workers", "1", \
+     "--log-level", "info"]
